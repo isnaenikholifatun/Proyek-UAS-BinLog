@@ -1,9 +1,8 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import {
-  Alert,
-  Platform,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -11,6 +10,8 @@ import {
 } from "react-native";
 import { styles } from "../../components/rekap/gaya-rekap";
 import { tema, warnaStatus } from "../../constants/tema-binlog";
+import { peringatan } from "../../lib/format";
+import { bagikanPdf, bangunHtml } from "../../lib/laporan-pdf";
 import { supabase } from "../../lib/supabase";
 
 type Rumah = {
@@ -35,6 +36,24 @@ type TabStatus = "semua" | Status;
 
 const JUMLAH_AWAL = 20; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
 const JUMLAH_RIWAYAT = 5; // riwayat yang tampil sebelum "Lihat semua"
+
+// Gaya tombol "Tampilkan lagi", disamakan dengan menu Hari Ini dan Rumah
+const gayaLagi = StyleSheet.create({
+  tombol: {
+    borderWidth: 1,
+    borderColor: tema.hijau,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  teks: {
+    color: tema.hijau,
+    fontWeight: "bold",
+    fontSize: 12,
+  },
+});
 
 const labelStatus: Record<Status, string> = {
   lunas: "LUNAS",
@@ -65,14 +84,6 @@ const formatTanggal = (iso: string) =>
     month: "long",
     year: "numeric",
   });
-
-const peringatan = (judul: string, pesan: string) => {
-  if (Platform.OS === "web") {
-    window.alert(`${judul}\n\n${pesan}`);
-  } else {
-    Alert.alert(judul, pesan);
-  }
-};
 
 // Huruf pertama nama (tanpa awalan Pak/Bapak/Bu/Ibu) untuk lingkaran avatar
 const inisial = (nama: string) =>
@@ -290,6 +301,163 @@ export default function RekapScreen() {
     ? transaksiTersaring
     : transaksiTersaring.slice(0, JUMLAH_RIWAYAT);
 
+  // ---------- Ekspor laporan (PDF) ----------
+  const [membagikan, setMembagikan] = useState(false);
+
+  const tampilkanError = (e: unknown) =>
+    peringatan("Gagal Membuat PDF", e instanceof Error ? e.message : String(e));
+
+  const pdfBulanan = async () => {
+    setMembagikan(true);
+
+    const belumLunas = daftarRumah
+      .filter((r) => statusRumah(r) !== "lunas")
+      .sort(urutkan);
+
+    const html = bangunHtml(
+      "Laporan Iuran Sampah Bulanan",
+      `Periode ${periode}`,
+      [
+        ["Jumlah rumah", String(daftarRumah.length)],
+        ["Total tagihan", rupiah(totalTagihan)],
+        ["Total pembayaran", `${rupiah(totalPembayaran)} (${persen}%)`],
+        ["Total tunggakan", rupiah(totalTunggakan)],
+        ["Lunas", String(jumlahStatus.lunas)],
+        ["Sebagian", String(jumlahStatus.sebagian)],
+        ["Belum bayar", String(jumlahStatus.belum)],
+      ],
+      [
+        {
+          judul: `Rumah Belum Lunas (${belumLunas.length})`,
+          kolom: ["No", "Nama", "RT/RW", "Status", "Sisa"],
+          baris: belumLunas.map((r, i) => [
+            String(i + 1),
+            r.nama,
+            r.rt,
+            labelStatus[statusRumah(r)],
+            rupiah(Math.max(0, r.tagihan - r.dibayar)),
+          ]),
+        },
+        {
+          judul: `Riwayat Pembayaran (${transaksi.length})`,
+          kolom: ["No", "Nama", "Tanggal", "Nominal"],
+          baris: transaksi.map((t, i) => [
+            String(i + 1),
+            t.nama,
+            t.tanggal,
+            rupiah(t.nominal),
+          ]),
+        },
+      ],
+    );
+
+    await bagikanPdf(html, `Laporan Bulanan ${periode}`).catch(tampilkanError);
+    setMembagikan(false);
+  };
+
+  const pdfMingguan = async () => {
+    setMembagikan(true);
+
+    const iso = (d: Date) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const pendek = (d: Date) =>
+      d.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+
+    // Minggu berjalan: Senin sampai Minggu, pengangkutan hari Rabu
+    const hari = new Date();
+    const hariKe = hari.getDay() === 0 ? 7 : hari.getDay();
+    const geser = (n: number) =>
+      new Date(
+        hari.getFullYear(),
+        hari.getMonth(),
+        hari.getDate() - (hariKe - 1) + n,
+      );
+
+    const senin = geser(0);
+    const rabu = geser(2);
+    const minggu = geser(6);
+    const seninDepan = geser(7);
+
+    const [bayarRes, angkutRes] = await Promise.all([
+      supabase
+        .from("payments")
+        .select("id, household_id, paid_on, amount_idr")
+        .gte("paid_on", iso(senin))
+        .lt("paid_on", iso(seninDepan))
+        .order("paid_on", { ascending: false }),
+      supabase
+        .from("pickups")
+        .select("household_id, status")
+        .eq("picked_on", iso(rabu)),
+    ]);
+
+    const error = bayarRes.error || angkutRes.error;
+    if (error) {
+      setMembagikan(false);
+      peringatan("Gagal Mengambil Data", error.message);
+      return;
+    }
+
+    const namaAktif = new Map(daftarRumah.map((r) => [r.id, r.nama]));
+
+    const bayarMinggu = (bayarRes.data ?? []).filter((b) =>
+      namaAktif.has(b.household_id),
+    );
+    const masuk = bayarMinggu.reduce((total, b) => total + b.amount_idr, 0);
+
+    const sudahDiangkut = new Set(
+      (angkutRes.data ?? [])
+        .filter((p) => p.status === "sudah" && namaAktif.has(p.household_id))
+        .map((p) => p.household_id),
+    );
+
+    const belumDiangkut = daftarRumah
+      .filter((r) => !sudahDiangkut.has(r.id))
+      .sort(urutkan);
+
+    const persenAngkut =
+      daftarRumah.length > 0
+        ? Math.round((sudahDiangkut.size / daftarRumah.length) * 100)
+        : 0;
+
+    const html = bangunHtml(
+      "Laporan Iuran Sampah Mingguan",
+      `${pendek(senin)} – ${pendek(minggu)} ${minggu.getFullYear()}`,
+      [
+        ["Jumlah rumah", String(daftarRumah.length)],
+        [
+          `Diangkut (Rabu, ${pendek(rabu)})`,
+          `${sudahDiangkut.size}/${daftarRumah.length} rumah (${persenAngkut}%)`,
+        ],
+        ["Pembayaran masuk minggu ini", rupiah(masuk)],
+        ["Jumlah transaksi", String(bayarMinggu.length)],
+      ],
+      [
+        {
+          judul: `Rumah Belum Diangkut (${belumDiangkut.length})`,
+          kolom: ["No", "Nama", "RT/RW"],
+          baris: belumDiangkut.map((r, i) => [String(i + 1), r.nama, r.rt]),
+        },
+        {
+          judul: `Pembayaran Minggu Ini (${bayarMinggu.length})`,
+          kolom: ["No", "Nama", "Tanggal", "Nominal"],
+          baris: bayarMinggu.map((b, i) => [
+            String(i + 1),
+            namaAktif.get(b.household_id) ?? "-",
+            formatTanggal(b.paid_on),
+            rupiah(b.amount_idr),
+          ]),
+        },
+      ],
+    );
+
+    await bagikanPdf(
+      html,
+      `Laporan Mingguan ${pendek(senin)} - ${pendek(minggu)}`,
+    ).catch(tampilkanError);
+    setMembagikan(false);
+  };
+
   const resetTampil = () => {
     setJumlahTampil(JUMLAH_AWAL);
     setTerbuka(null);
@@ -313,7 +481,7 @@ export default function RekapScreen() {
 
         <View style={styles.periodCard}>
           <View style={styles.periodIconBox}>
-            <Text style={styles.periodIcon}>📅</Text>
+            <Text style={styles.periodIcon}>🗓️</Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.periodLabel}>Periode pembayaran</Text>
@@ -568,11 +736,11 @@ export default function RekapScreen() {
 
         {sisaTersembunyi > 0 && (
           <TouchableOpacity
-            style={styles.moreButton}
+            style={gayaLagi.tombol}
             activeOpacity={0.7}
             onPress={() => setJumlahTampil(jumlahTampil + JUMLAH_AWAL)}
           >
-            <Text style={styles.moreButtonText}>
+            <Text style={gayaLagi.teks}>
               Tampilkan lagi ({sisaTersembunyi} rumah tersisa)
             </Text>
           </TouchableOpacity>
@@ -609,11 +777,11 @@ export default function RekapScreen() {
 
         {transaksiTersaring.length > JUMLAH_RIWAYAT && (
           <TouchableOpacity
-            style={styles.moreButton}
+            style={gayaLagi.tombol}
             activeOpacity={0.7}
             onPress={() => setSemuaRiwayat(!semuaRiwayat)}
           >
-            <Text style={styles.moreButtonText}>
+            <Text style={gayaLagi.teks}>
               {semuaRiwayat
                 ? "Tampilkan lebih sedikit"
                 : `Lihat semua (${transaksiTersaring.length} transaksi)`}
@@ -621,14 +789,32 @@ export default function RekapScreen() {
           </TouchableOpacity>
         )}
 
-        <View style={styles.noteCard}>
-          <Text style={styles.noteTitle}>Informasi</Text>
-          <Text style={styles.noteText}>
-            Tarif iuran sampah sebesar Rp3.000 per minggu atau Rp12.000 untuk
-            empat minggu. Data pada halaman ini diambil dari database Supabase
-            dan dihitung untuk periode bulan berjalan.
+        <Text style={styles.sectionTitle}>Ekspor Laporan</Text>
+
+        <TouchableOpacity
+          style={gayaLagi.tombol}
+          activeOpacity={0.7}
+          disabled={membagikan}
+          onPress={pdfBulanan}
+        >
+          <Text style={gayaLagi.teks}>
+            {membagikan
+              ? "Menyiapkan PDF..."
+              : `Unduh PDF Laporan Bulanan (${periode})`}
           </Text>
-        </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={gayaLagi.tombol}
+          activeOpacity={0.7}
+          disabled={membagikan}
+          onPress={pdfMingguan}
+        >
+          <Text style={gayaLagi.teks}>
+            {membagikan ? "Menyiapkan PDF..." : "Unduh PDF Laporan Minggu Ini"}
+          </Text>
+        </TouchableOpacity>
+
       </View>
     </ScrollView>
   );

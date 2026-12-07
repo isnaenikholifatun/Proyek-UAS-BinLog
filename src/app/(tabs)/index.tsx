@@ -1,8 +1,9 @@
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { useFocusEffect } from "expo-router";
-import { Alert, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { styles } from "../../components/hari-ini/gaya-hari-ini";
 import { tema, warnaStatus } from "../../constants/tema-binlog";
+import { peringatan } from "../../lib/format";
 import { inisial, uraiRtRw } from "../../lib/rt-rw";
 import { supabase } from "../../lib/supabase";
 
@@ -11,7 +12,8 @@ type Rumah = {
   nama: string;
   rt: string;
   tarif: number;
-  dibayar: number;
+  dibayar: number; // total bayar bulan ini
+  dibayarMinggu: number; // total bayar minggu ini
   pickupId: string | null;
   sudahDiangkut: boolean;
 };
@@ -31,18 +33,110 @@ const tanggalRabuMingguIni = () => {
   return isoLokal(d);
 };
 
-const rupiah = (angka: number) => "Rp" + angka.toLocaleString("id-ID");
-
-const peringatan = (judul: string, pesan: string) => {
-  if (Platform.OS === "web") {
-    window.alert(`${judul}\n\n${pesan}`);
-  } else {
-    Alert.alert(judul, pesan);
-  }
+// Rentang minggu berjalan, Senin sampai Minggu
+const rentangMinggu = () => {
+  const d = new Date();
+  const hari = d.getDay() === 0 ? 7 : d.getDay();
+  const senin = new Date(d);
+  senin.setDate(d.getDate() - (hari - 1));
+  const minggu = new Date(senin);
+  minggu.setDate(senin.getDate() + 6);
+  return { awal: isoLokal(senin), akhir: isoLokal(minggu) };
 };
 
+const rupiah = (angka: number) => "Rp" + angka.toLocaleString("id-ID");
+
+// Urut per RW dulu, di dalamnya RT 01 sampai terakhir: RW 01 (RT 01-05), lalu RW 02, dst.
+// Yang RT/RW-nya tak terbaca ada di paling bawah.
+const angkaRt = (n: string) => (n === "-" ? 999 : Number(n));
+
+const urutRtRw = (a: Rumah, b: Rumah) => {
+  const x = uraiRtRw(a.rt);
+  const y = uraiRtRw(b.rt);
+
+  return (
+    angkaRt(x.rwNo) - angkaRt(y.rwNo) ||
+    angkaRt(x.rtNo) - angkaRt(y.rtNo) ||
+    a.nama.localeCompare(b.nama)
+  );
+};
+
+const JUMLAH_AWAL = 10; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
+
+const gayaLagi = StyleSheet.create({
+  tombol: {
+    borderWidth: 1,
+    borderColor: tema.hijau,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  teks: {
+    color: tema.hijau,
+    fontWeight: "bold",
+    fontSize: 12,
+  },
+  bagian: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 16,
+    marginBottom: 10,
+    gap: 8,
+  },
+  titik: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  bagianTeks: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "bold",
+    color: tema.teks,
+  },
+  hitung: {
+    minWidth: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+  hitungTeks: {
+    fontSize: 12,
+    fontWeight: "bold",
+  },
+});
+
+// Judul kecil untuk tiap kelompok (Belum / Sudah diangkut), warnanya mengikuti status
+function BagianJudul({
+  label,
+  jumlah,
+  warna,
+}: {
+  label: string;
+  jumlah: number;
+  warna: { utama: string; latar: string };
+}) {
+  return (
+    <View style={gayaLagi.bagian}>
+      <View style={[gayaLagi.titik, { backgroundColor: warna.utama }]} />
+      <Text style={gayaLagi.bagianTeks}>{label}</Text>
+      <View style={[gayaLagi.hitung, { backgroundColor: warna.latar }]}>
+        <Text style={[gayaLagi.hitungTeks, { color: warna.utama }]}>
+          {jumlah}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export default function DashboardScreen() {
+  const router = useRouter();
   const [daftarRumah, setDaftarRumah] = useState<Rumah[]>([]);
+  const [jumlahBelum, setJumlahBelum] = useState(JUMLAH_AWAL);
+  const [jumlahSudah, setJumlahSudah] = useState(JUMLAH_AWAL);
 
   const ambilData = useCallback(async () => {
     const rabu = tanggalRabuMingguIni();
@@ -82,6 +176,18 @@ export default function DashboardScreen() {
         ),
       );
 
+    const { awal, akhir } = rentangMinggu();
+    const bayarMingguMap = new Map<string, number>();
+    (bayarRes.data ?? []).forEach((b) => {
+      const tgl = String(b.paid_on).slice(0, 10);
+      if (tgl >= awal && tgl <= akhir) {
+        bayarMingguMap.set(
+          b.household_id,
+          (bayarMingguMap.get(b.household_id) ?? 0) + b.amount_idr,
+        );
+      }
+    });
+
     setDaftarRumah(
       (rumahRes.data ?? []).map((item) => {
         const pickup = pickupMap.get(item.id);
@@ -91,6 +197,7 @@ export default function DashboardScreen() {
           rt: item.rt,
           tarif: item.weekly_fee_idr ?? 3000,
           dibayar: bayarMap.get(item.id) ?? 0,
+          dibayarMinggu: bayarMingguMap.get(item.id) ?? 0,
           pickupId: pickup?.id ?? null,
           sudahDiangkut: pickup?.status === "sudah",
         };
@@ -110,10 +217,11 @@ export default function DashboardScreen() {
     (rumah) => rumah.sudahDiangkut,
   ).length;
 
-  const rumahLunas = daftarRumah.filter(
-    (rumah) => rumah.dibayar >= rumah.tarif * 4,
+  // Per minggu: rumah dianggap sudah bayar kalau minggu ini sudah membayar iuran mingguan
+  const sudahBayarMinggu = daftarRumah.filter(
+    (rumah) => rumah.dibayarMinggu >= rumah.tarif,
   ).length;
-  const rumahBelumLunas = totalRumah - rumahLunas;
+  const belumBayarMinggu = totalRumah - sudahBayarMinggu;
   const totalPembayaran = daftarRumah.reduce(
     (total, rumah) => total + rumah.dibayar,
     0,
@@ -137,22 +245,22 @@ export default function DashboardScreen() {
     },
     {
       label: "Sudah Bayar",
-      nilai: String(rumahLunas),
-      info: "Rumah lunas",
+      nilai: String(sudahBayarMinggu),
+      info: "Bayar minggu ini",
       ikon: "✓",
       warna: tema.hijau,
       latar: tema.hijauMuda,
     },
     {
-      label: "Belum Lunas",
-      nilai: String(rumahBelumLunas),
-      info: "Rumah menunggak",
+      label: "Belum Bayar",
+      nilai: String(belumBayarMinggu),
+      info: "Belum bayar minggu ini",
       ikon: "!",
       warna: tema.merah,
       latar: tema.merahMuda,
     },
     {
-      label: "Total Pembayaran",
+      label: "Total Bulan Ini",
       nilai: rupiah(totalPembayaran),
       info: "Pembayaran tercatat",
       ikon: "Rp",
@@ -197,6 +305,96 @@ export default function DashboardScreen() {
     }
 
     await ambilData();
+
+    // Setelah ditandai "sudah", langsung ke detail rumah untuk catat pembayaran
+    if (statusBaru === "sudah") {
+      router.navigate({ pathname: "/rumah", params: { rumahId: rumah.id } });
+    }
+  };
+
+  // Dipisah: yang belum diangkut di atas, yang sudah di bawah, masing-masing urut per lingkup
+  const belumDiangkut = daftarRumah
+    .filter((rumah) => !rumah.sudahDiangkut)
+    .sort(urutRtRw);
+  const sudahDiangkutList = daftarRumah
+    .filter((rumah) => rumah.sudahDiangkut)
+    .sort(urutRtRw);
+
+  const renderRumah = (rumah: Rumah) => {
+    const { rtNo, rwNo } = uraiRtRw(rumah.rt);
+    const terbaca = rtNo !== "-" || rwNo !== "-";
+    const warna = rumah.sudahDiangkut
+      ? warnaStatus.lunas
+      : warnaStatus.sebagian;
+
+    return (
+      <View
+        key={rumah.id}
+        style={[styles.houseCard, { borderLeftColor: warna.utama }]}
+      >
+        <View style={[styles.avatar, { backgroundColor: warna.latar }]}>
+          <Text style={[styles.avatarText, { color: warna.utama }]}>
+            {inisial(rumah.nama)}
+          </Text>
+        </View>
+
+        <View style={styles.houseInfo}>
+          <Text style={styles.houseName} numberOfLines={1}>
+            {rumah.nama}
+          </Text>
+
+          <View style={styles.tagRow}>
+            {terbaca ? (
+              <>
+                {rtNo !== "-" && (
+                  <View style={[styles.tag, styles.tagRt]}>
+                    <Text style={[styles.tagText, { color: tema.tosca }]}>
+                      RT {rtNo}
+                    </Text>
+                  </View>
+                )}
+                {rwNo !== "-" && (
+                  <View style={[styles.tag, styles.tagRw]}>
+                    <Text style={[styles.tagText, { color: tema.ungu }]}>
+                      RW {rwNo}
+                    </Text>
+                  </View>
+                )}
+              </>
+            ) : (
+              <View style={[styles.tag, styles.tagRt]}>
+                <Text style={[styles.tagText, { color: tema.tosca }]}>
+                  {rumah.rt}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <View style={[styles.statusBadge, { backgroundColor: warna.latar }]}>
+            <Text style={[styles.statusText, { color: warna.utama }]}>
+              {rumah.sudahDiangkut ? "✓ Sudah diangkut" : "Belum diangkut"}
+            </Text>
+          </View>
+        </View>
+
+        <Pressable
+          style={[
+            styles.actionButton,
+            rumah.sudahDiangkut && styles.actionButtonDone,
+          ]}
+          onPress={() => ubahStatusAngkut(rumah)}
+        >
+          <Text
+            style={[
+              styles.actionButtonText,
+              rumah.sudahDiangkut && styles.actionButtonTextDone,
+            ]}
+          >
+            {rumah.sudahDiangkut ? "Batalkan" : "Tandai"}
+          </Text>
+        </Pressable>
+      </View>
+    );
   };
 
   return (
@@ -222,6 +420,24 @@ export default function DashboardScreen() {
           <Text style={styles.scheduleInfo}>
             Jadwal rutin pengangkutan sampah warga.
           </Text>
+
+          <View
+            style={{
+              height: 1,
+              backgroundColor: "rgba(255,255,255,0.25)",
+              marginTop: 12,
+              marginBottom: 10,
+            }}
+          />
+          <Text style={styles.scheduleLabel}>IURAN SAMPAH</Text>
+          <Text
+            style={{ color: "#FFFFFF", fontSize: 20, fontWeight: "bold", marginTop: 2 }}
+          >
+            Rp3.000 / minggu
+          </Text>
+          <Text style={styles.scheduleInfo}>
+            Rp12.000 untuk setiap 4 minggu per rumah.
+          </Text>
         </View>
 
         <View style={styles.scheduleIconBox}>
@@ -232,7 +448,9 @@ export default function DashboardScreen() {
       <View style={styles.progressCard}>
         <View style={styles.progressHeader}>
           <Text style={styles.progressTitle}>Progres Pengangkutan</Text>
-          <View style={[styles.progressPill, { backgroundColor: latarProgres }]}>
+          <View
+            style={[styles.progressPill, { backgroundColor: latarProgres }]}
+          >
             <Text style={[styles.progressNumber, { color: warnaProgres }]}>
               {sudahDiangkut}/{totalRumah}
             </Text>
@@ -283,92 +501,58 @@ export default function DashboardScreen() {
           <Text style={styles.emptyText}>Belum ada data rumah.</Text>
         )}
 
-        {daftarRumah.map((rumah) => {
-          const { rtNo, rwNo } = uraiRtRw(rumah.rt);
-          const terbaca = rtNo !== "-" || rwNo !== "-";
-          const warna = rumah.sudahDiangkut
-            ? warnaStatus.lunas
-            : warnaStatus.sebagian;
+        {daftarRumah.length > 0 && (
+          <>
+            <BagianJudul
+              label="Belum diangkut"
+              jumlah={belumDiangkut.length}
+              warna={warnaStatus.sebagian}
+            />
 
-          return (
-            <View
-              key={rumah.id}
-              style={[styles.houseCard, { borderLeftColor: warna.utama }]}
-            >
-              <View style={[styles.avatar, { backgroundColor: warna.latar }]}>
-                <Text style={[styles.avatarText, { color: warna.utama }]}>
-                  {inisial(rumah.nama)}
-                </Text>
-              </View>
+            {belumDiangkut.length === 0 ? (
+              <Text style={styles.emptyText}>
+                Semua rumah sudah diangkut. 🎉
+              </Text>
+            ) : (
+              belumDiangkut.slice(0, jumlahBelum).map(renderRumah)
+            )}
 
-              <View style={styles.houseInfo}>
-                <Text style={styles.houseName} numberOfLines={1}>
-                  {rumah.nama}
-                </Text>
-
-                <View style={styles.tagRow}>
-                  {terbaca ? (
-                    <>
-                      {rwNo !== "-" && (
-                        <View style={[styles.tag, styles.tagRw]}>
-                          <Text style={[styles.tagText, { color: tema.ungu }]}>
-                            RW {rwNo}
-                          </Text>
-                        </View>
-                      )}
-                      {rtNo !== "-" && (
-                        <View style={[styles.tag, styles.tagRt]}>
-                          <Text style={[styles.tagText, { color: tema.tosca }]}>
-                            RT {rtNo}
-                          </Text>
-                        </View>
-                      )}
-                    </>
-                  ) : (
-                    <View style={[styles.tag, styles.tagRt]}>
-                      <Text style={[styles.tagText, { color: tema.tosca }]}>
-                        {rumah.rt}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                <View
-                  style={[styles.statusBadge, { backgroundColor: warna.latar }]}
-                >
-                  <Text style={[styles.statusText, { color: warna.utama }]}>
-                    {rumah.sudahDiangkut ? "✓ Sudah diangkut" : "Belum diangkut"}
-                  </Text>
-                </View>
-              </View>
-
+            {belumDiangkut.length > jumlahBelum && (
               <Pressable
-                style={[
-                  styles.actionButton,
-                  rumah.sudahDiangkut && styles.actionButtonDone,
-                ]}
-                onPress={() => ubahStatusAngkut(rumah)}
+                style={gayaLagi.tombol}
+                onPress={() => setJumlahBelum(jumlahBelum + JUMLAH_AWAL)}
               >
-                <Text
-                  style={[
-                    styles.actionButtonText,
-                    rumah.sudahDiangkut && styles.actionButtonTextDone,
-                  ]}
-                >
-                  {rumah.sudahDiangkut ? "Batalkan" : "Tandai"}
+                <Text style={gayaLagi.teks}>
+                  Tampilkan lagi ({belumDiangkut.length - jumlahBelum} rumah
+                  tersisa)
                 </Text>
               </Pressable>
-            </View>
-          );
-        })}
-      </View>
+            )}
 
-      <View style={styles.feeCard}>
-        <Text style={styles.feeTitle}>Informasi Iuran Sampah</Text>
-        <Text style={styles.feeAmount}>Rp3.000 / minggu</Text>
-        <Text style={styles.feeInfo}>
-          Rp12.000 untuk setiap 4 minggu per rumah.
-        </Text>
+            {sudahDiangkutList.length > 0 && (
+              <>
+                <BagianJudul
+                  label="Sudah diangkut"
+                  jumlah={sudahDiangkutList.length}
+                  warna={warnaStatus.lunas}
+                />
+                {sudahDiangkutList.slice(0, jumlahSudah).map(renderRumah)}
+
+                {sudahDiangkutList.length > jumlahSudah && (
+                  <Pressable
+                    style={gayaLagi.tombol}
+                    onPress={() => setJumlahSudah(jumlahSudah + JUMLAH_AWAL)}
+                  >
+                    <Text style={gayaLagi.teks}>
+                      Tampilkan lagi ({sudahDiangkutList.length - jumlahSudah}{" "}
+                      rumah tersisa)
+                    </Text>
+                  </Pressable>
+                )}
+              </>
+            )}
+          </>
+        )}
       </View>
 
       <Text style={styles.footer}>BinLog — Pencatatan Iuran Sampah</Text>

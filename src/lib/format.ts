@@ -1,4 +1,5 @@
 import { Alert, Platform } from "react-native";
+import { tampilkanNotif } from "./notif";
 
 export const rupiah = (angka: number) => "Rp" + angka.toLocaleString("id-ID");
 
@@ -18,8 +19,11 @@ export const formatTanggal = (iso: string) =>
     year: "numeric",
   });
 
-// Alert.alert tidak tampil di versi web, jadi dibuat versi yang bisa dipakai di keduanya
+// Memakai kartu notifikasi (NotifHost) kalau sudah terpasang di _layout.tsx.
+// Kalau belum, atau di versi web, jatuh ke Alert biasa.
 export const peringatan = (judul: string, pesan: string) => {
+  if (Platform.OS !== "web" && tampilkanNotif(judul, pesan)) return;
+
   if (Platform.OS === "web") {
     window.alert(`${judul}\n\n${pesan}`);
   } else {

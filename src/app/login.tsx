@@ -5,12 +5,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
+import { styles } from "../components/login/gaya-login";
+import NotifHost from "../components/notif/NotifHost";
+import { tema } from "../constants/tema-binlog";
 import { peringatan } from "../lib/format";
 import { supabase } from "../lib/supabase";
 
@@ -30,6 +32,10 @@ export default function LoginScreen() {
   const [lihatPassword, setLihatPassword] = useState(false);
   const [kesalahan, setKesalahan] = useState<Kesalahan>({});
   const [memproses, setMemproses] = useState(false);
+  const [fokus, setFokus] = useState<"email" | "password" | null>(null);
+
+  // Tinggi area ScrollView, dipakai supaya bagian hijau melebar sampai bawah
+  const [tinggiLayar, setTinggiLayar] = useState(0);
 
   const validasi = (): Kesalahan => {
     const hasil: Kesalahan = {};
@@ -93,40 +99,60 @@ export default function LoginScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        onLayout={(e) => setTinggiLayar(e.nativeEvent.layout.height)}
+        contentContainerStyle={[styles.scrollContent, { minHeight: tinggiLayar }]}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
+        <View style={styles.hero}>
+          <View style={styles.circleBesar} />
+          <View style={styles.circleKecil} />
+
           <View style={styles.logo}>
             <Text style={styles.logoIcon}>♻</Text>
           </View>
 
           <Text style={styles.appName}>BinLog</Text>
-          <Text style={styles.tagline}>Pencatatan Iuran Sampah</Text>
         </View>
 
         <View style={styles.card}>
           <Text style={styles.title}>Selamat Datang!</Text>
           <Text style={styles.subtitle}>
-            Silakan masuk untuk mengelola data iuran sampah.
+            Silakan masuk untuk mengelola data iuran sampah Wonosegoro
           </Text>
 
           <Text style={styles.label}>Email</Text>
-          <TextInput
-            style={[styles.input, kesalahan.email && styles.inputError]}
-            placeholder="Masukkan email"
-            placeholderTextColor="#9CA3AF"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={email}
-            onChangeText={(teks) => {
-              setEmail(teks);
-              if (kesalahan.email) {
-                setKesalahan((lama) => ({ ...lama, email: undefined }));
-              }
-            }}
-          />
+          <View
+            style={[
+              styles.kotak,
+              fokus === "email" && styles.kotakFokus,
+              !!kesalahan.email && styles.kotakError,
+            ]}
+          >
+            <Ionicons
+              name="mail-outline"
+              size={20}
+              color={fokus === "email" ? tema.hijau : "#94A3B8"}
+              style={styles.ikonInput}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Masukkan email"
+              placeholderTextColor="#9CA3AF"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={email}
+              onFocus={() => setFokus("email")}
+              onBlur={() => setFokus(null)}
+              onChangeText={(teks) => {
+                setEmail(teks);
+                if (kesalahan.email) {
+                  setKesalahan((lama) => ({ ...lama, email: undefined }));
+                }
+              }}
+            />
+          </View>
           {kesalahan.email && (
             <Text style={styles.errorText}>{kesalahan.email}</Text>
           )}
@@ -134,18 +160,27 @@ export default function LoginScreen() {
           <Text style={styles.label}>Password</Text>
           <View
             style={[
-              styles.passwordBox,
-              kesalahan.password && styles.inputError,
+              styles.kotak,
+              fokus === "password" && styles.kotakFokus,
+              !!kesalahan.password && styles.kotakError,
             ]}
           >
+            <Ionicons
+              name="lock-closed-outline"
+              size={20}
+              color={fokus === "password" ? tema.hijau : "#94A3B8"}
+              style={styles.ikonInput}
+            />
             <TextInput
-              style={styles.passwordInput}
+              style={styles.input}
               placeholder="Masukkan password"
               placeholderTextColor="#9CA3AF"
               secureTextEntry={!lihatPassword}
               autoCapitalize="none"
               autoCorrect={false}
               value={password}
+              onFocus={() => setFokus("password")}
+              onBlur={() => setFokus(null)}
               onChangeText={(teks) => {
                 setPassword(teks);
                 if (kesalahan.password) {
@@ -154,7 +189,6 @@ export default function LoginScreen() {
               }}
             />
             <TouchableOpacity
-              style={styles.eyeButton}
               onPress={() => setLihatPassword((nilai) => !nilai)}
               accessibilityLabel={
                 lihatPassword ? "Sembunyikan password" : "Tampilkan password"
@@ -176,143 +210,27 @@ export default function LoginScreen() {
             style={[styles.loginButton, memproses && styles.loginButtonOff]}
             onPress={handleLogin}
             disabled={memproses}
+            activeOpacity={0.85}
           >
             <Text style={styles.loginButtonText}>
               {memproses ? "Memproses..." : "Masuk"}
             </Text>
+            {!memproses && (
+              <Ionicons name="arrow-forward" size={18} color={tema.putih} />
+            )}
           </TouchableOpacity>
 
           <Text style={styles.footer}>
             BinLog membantu pencatatan iuran sampah menjadi lebih mudah dan
-            teratur.
+            teratur
           </Text>
         </View>
 
         <Text style={styles.version}>BinLog Versi 1.0.0</Text>
       </ScrollView>
+
+      {/* Supaya pesan login gagal juga tampil sebagai kartu notifikasi */}
+      <NotifHost />
     </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F0F7F1",
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingVertical: 30,
-  },
-  header: {
-    alignItems: "center",
-    marginBottom: 25,
-  },
-  logo: {
-    width: 75,
-    height: 75,
-    borderRadius: 22,
-    backgroundColor: "#16834A",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoIcon: {
-    fontSize: 40,
-    color: "#FFFFFF",
-  },
-  appName: {
-    fontSize: 30,
-    fontWeight: "bold",
-    color: "#16834A",
-    marginTop: 12,
-  },
-  tagline: {
-    color: "#64748B",
-    marginTop: 4,
-  },
-  card: {
-    backgroundColor: "#FFFFFF",
-    marginHorizontal: 22,
-    padding: 22,
-    borderRadius: 18,
-    elevation: 3,
-  },
-  title: {
-    fontSize: 23,
-    fontWeight: "bold",
-    color: "#183B2A",
-  },
-  subtitle: {
-    fontSize: 13,
-    color: "#64748B",
-    marginTop: 7,
-    marginBottom: 22,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#183B2A",
-    marginBottom: 8,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: "#D1D5DB",
-    borderRadius: 10,
-    padding: 13,
-    marginBottom: 17,
-    color: "#183B2A",
-  },
-  inputError: {
-    borderColor: "#DC5555",
-  },
-  errorText: {
-    color: "#DC5555",
-    fontSize: 12,
-    marginTop: -12,
-    marginBottom: 14,
-  },
-  passwordBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#D1D5DB",
-    borderRadius: 10,
-    marginBottom: 17,
-  },
-  passwordInput: {
-    flex: 1,
-    padding: 13,
-    color: "#183B2A",
-  },
-  eyeButton: {
-    paddingHorizontal: 13,
-  },
-  loginButton: {
-    backgroundColor: "#16834A",
-    padding: 15,
-    borderRadius: 10,
-    alignItems: "center",
-    marginTop: 5,
-  },
-  loginButtonOff: {
-    opacity: 0.6,
-  },
-  loginButtonText: {
-    color: "#FFFFFF",
-    fontWeight: "bold",
-    fontSize: 15,
-  },
-  footer: {
-    color: "#94A3B8",
-    fontSize: 11,
-    textAlign: "center",
-    lineHeight: 18,
-    marginTop: 20,
-  },
-  version: {
-    textAlign: "center",
-    color: "#94A3B8",
-    fontSize: 11,
-    marginTop: 22,
-  },
-});

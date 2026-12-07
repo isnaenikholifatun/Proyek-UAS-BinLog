@@ -29,17 +29,17 @@ export default function KartuRumah({ rumah, onBuka, onEdit, onHapus }: Props) {
           <View style={styles.tagRow}>
             {terbaca ? (
               <>
-                {rwNo !== "-" && (
-                  <View style={[styles.tag, styles.tagRw]}>
-                    <Text style={[styles.tagText, { color: tema.ungu }]}>
-                      RW {rwNo}
-                    </Text>
-                  </View>
-                )}
                 {rtNo !== "-" && (
                   <View style={[styles.tag, styles.tagRt]}>
                     <Text style={[styles.tagText, { color: tema.tosca }]}>
                       RT {rtNo}
+                    </Text>
+                  </View>
+                )}
+                {rwNo !== "-" && (
+                  <View style={[styles.tag, styles.tagRw]}>
+                    <Text style={[styles.tagText, { color: tema.ungu }]}>
+                      RW {rwNo}
                     </Text>
                   </View>
                 )}

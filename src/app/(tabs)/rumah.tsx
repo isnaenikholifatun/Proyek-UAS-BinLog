@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -22,7 +24,45 @@ import { bagikanBuktiPdf } from "../../lib/bukti-pdf";
 import { uraiRtRw } from "../../lib/rt-rw";
 import type { Pembayaran, Rumah } from "../../types/rumah";
 
+// Urut per RW dulu, di dalamnya RT 01 sampai terakhir: RW 01 (RT 01-05), lalu RW 02, dst.
+// Yang RT/RW-nya tak terbaca ada di paling bawah.
+const angkaRt = (n: string) => (n === "-" ? 999 : Number(n));
+
+const urutRtRw = (a: Rumah, b: Rumah) => {
+  const x = uraiRtRw(a.rt);
+  const y = uraiRtRw(b.rt);
+
+  return (
+    angkaRt(x.rwNo) - angkaRt(y.rwNo) ||
+    angkaRt(x.rtNo) - angkaRt(y.rtNo) ||
+    a.nama.localeCompare(b.nama)
+  );
+};
+
+const JUMLAH_AWAL = 10; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
+
+const gayaLagi = StyleSheet.create({
+  tombol: {
+    borderWidth: 1,
+    borderColor: tema.hijau,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  teks: {
+    color: tema.hijau,
+    fontWeight: "bold",
+    fontSize: 12,
+  },
+});
+
 export default function RumahScreen() {
+  const router = useRouter();
+  // Dikirim dari tombol "Tandai" di tab Hari Ini
+  const { rumahId } = useLocalSearchParams<{ rumahId?: string }>();
+
   const {
     daftarRumah,
     menyimpan: menyimpanRumah,
@@ -38,6 +78,7 @@ export default function RumahScreen() {
   const menyimpan = menyimpanRumah || menyimpanBayar;
 
   const [pencarian, setPencarian] = useState("");
+  const [jumlahTampil, setJumlahTampil] = useState(JUMLAH_AWAL);
   const [rumahAktif, setRumahAktif] = useState<Rumah | null>(null);
   const [rumahDipilih, setRumahDipilih] = useState<Rumah | null>(null);
   const [rumahDihapus, setRumahDihapus] = useState<Rumah | null>(null);
@@ -54,11 +95,27 @@ export default function RumahScreen() {
   const [longitude, setLongitude] = useState<number | null>(null);
   const [nominal, setNominal] = useState("");
 
-  const rumahTersaring = daftarRumah.filter((rumah) =>
-    `${rumah.nama} ${rumah.rt} ${rumah.alamat}`
-      .toLowerCase()
-      .includes(pencarian.toLowerCase()),
-  );
+  // Kalau datang dari tombol "Tandai", langsung buka detail rumah itu
+  useEffect(() => {
+    if (!rumahId) return;
+
+    const target = daftarRumah.find((rumah) => rumah.id === rumahId);
+    if (!target) return; // data rumah belum selesai dimuat, tunggu
+
+    setRumahAktif(target);
+    setModalDetail(true);
+
+    // Kosongkan parameter supaya tidak terbuka lagi saat balik ke tab ini
+    router.setParams({ rumahId: undefined });
+  }, [rumahId, daftarRumah, router]);
+
+  const rumahTersaring = daftarRumah
+    .filter((rumah) =>
+      `${rumah.nama} ${rumah.rt} ${rumah.alamat}`
+        .toLowerCase()
+        .includes(pencarian.toLowerCase()),
+    )
+    .sort(urutRtRw);
 
   // Jumlah rumah per RW, ditampilkan di kartu ringkasan
   const rumahPerRw = daftarRumah.reduce<Record<string, number>>((hasil, rumah) => {
@@ -216,7 +273,10 @@ export default function RumahScreen() {
           placeholder="Cari nama kepala keluarga atau RT..."
           placeholderTextColor={tema.placeholder}
           value={pencarian}
-          onChangeText={setPencarian}
+          onChangeText={(teks) => {
+            setPencarian(teks);
+            setJumlahTampil(JUMLAH_AWAL);
+          }}
         />
 
         <TouchableOpacity style={styles.addButton} onPress={bukaTambah}>
@@ -238,7 +298,7 @@ export default function RumahScreen() {
             </Text>
           </View>
         ) : (
-          rumahTersaring.map((rumah) => (
+          rumahTersaring.slice(0, jumlahTampil).map((rumah) => (
             <KartuRumah
               key={rumah.id}
               rumah={rumah}
@@ -247,6 +307,18 @@ export default function RumahScreen() {
               onHapus={() => setRumahDihapus(rumah)}
             />
           ))
+        )}
+
+        {rumahTersaring.length > jumlahTampil && (
+          <TouchableOpacity
+            style={gayaLagi.tombol}
+            activeOpacity={0.7}
+            onPress={() => setJumlahTampil(jumlahTampil + JUMLAH_AWAL)}
+          >
+            <Text style={gayaLagi.teks}>
+              Tampilkan lagi ({rumahTersaring.length - jumlahTampil} rumah tersisa)
+            </Text>
+          </TouchableOpacity>
         )}
       </View>
 
