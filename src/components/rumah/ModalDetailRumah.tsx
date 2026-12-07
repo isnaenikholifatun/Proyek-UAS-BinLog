@@ -1,11 +1,13 @@
 import {
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { rupiah } from "../../lib/format";
 import type { Pembayaran, Rumah } from "../../types/rumah";
 import MapPicker from "../MapPicker";
@@ -36,14 +38,23 @@ export default function ModalDetailRumah({
   onCatatBayar,
   onLihatBukti,
 }: Props) {
+  const insets = useSafeAreaInsets();
+
+  // Di iOS modal digambar sampai bawah status bar, di Android tidak
+  const jarakAtas = Platform.OS === "ios" ? insets.top + 8 : 16;
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onTutup}>
       <ScrollView style={styles.detailPage}>
-        <View style={styles.detailHeader}>
-          <TouchableOpacity onPress={onTutup}>
+        <View style={[styles.detailHeader, { paddingTop: jarakAtas }]}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={onTutup}
+            activeOpacity={0.8}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
             <Text style={styles.backText}>‹ Kembali</Text>
           </TouchableOpacity>
-          <Text style={styles.detailPageTitle}>Detail Rumah</Text>
         </View>
 
         {rumah && (
@@ -167,19 +178,22 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#F4F8F5",
   },
+  // Header polos tanpa latar hijau, isinya hanya tombol Kembali
   detailHeader: {
+    paddingHorizontal: 18,
+    paddingBottom: 4,
+  },
+  // Tombol Kembali berbentuk kartu hijau kecil
+  backButton: {
+    alignSelf: "flex-start",
     backgroundColor: "#16834A",
-    padding: 20,
-    paddingTop: 25,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 12,
   },
   backText: {
     color: "#FFFFFF",
     fontSize: 14,
-    marginBottom: 15,
-  },
-  detailPageTitle: {
-    color: "#FFFFFF",
-    fontSize: 21,
     fontWeight: "bold",
   },
   detailContent: {

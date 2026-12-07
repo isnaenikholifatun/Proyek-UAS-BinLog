@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import NotifHost from "../../components/notif/NotifHost";
 import KartuRumah from "../../components/rumah/KartuRumah";
 import ModalBayar from "../../components/rumah/ModalBayar";
 import ModalBukti from "../../components/rumah/ModalBukti";
@@ -19,8 +20,8 @@ import { styles } from "../../components/rumah/gaya-rumah";
 import { tema } from "../../constants/tema-binlog";
 import { usePembayaran } from "../../hooks/use-pembayaran";
 import { useRumah } from "../../hooks/use-rumah";
-import { bulanIni, peringatan } from "../../lib/format";
 import { bagikanBuktiPdf } from "../../lib/bukti-pdf";
+import { bulanIni, peringatan } from "../../lib/format";
 import { uraiRtRw } from "../../lib/rt-rw";
 import type { Pembayaran, Rumah } from "../../types/rumah";
 
@@ -39,7 +40,7 @@ const urutRtRw = (a: Rumah, b: Rumah) => {
   );
 };
 
-const JUMLAH_AWAL = 10; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
+const JUMLAH_AWAL = 5; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
 
 const gayaLagi = StyleSheet.create({
   tombol: {
@@ -118,11 +119,14 @@ export default function RumahScreen() {
     .sort(urutRtRw);
 
   // Jumlah rumah per RW, ditampilkan di kartu ringkasan
-  const rumahPerRw = daftarRumah.reduce<Record<string, number>>((hasil, rumah) => {
-    const { rwNo } = uraiRtRw(rumah.rt);
-    hasil[rwNo] = (hasil[rwNo] ?? 0) + 1;
-    return hasil;
-  }, {});
+  const rumahPerRw = daftarRumah.reduce<Record<string, number>>(
+    (hasil, rumah) => {
+      const { rwNo } = uraiRtRw(rumah.rt);
+      hasil[rwNo] = (hasil[rwNo] ?? 0) + 1;
+      return hasil;
+    },
+    {},
+  );
 
   // Tagihan sebulan = tarif mingguan x 4 minggu
   const tagihan = (rumahAktif?.tarif ?? 3000) * 4;
@@ -298,15 +302,17 @@ export default function RumahScreen() {
             </Text>
           </View>
         ) : (
-          rumahTersaring.slice(0, jumlahTampil).map((rumah) => (
-            <KartuRumah
-              key={rumah.id}
-              rumah={rumah}
-              onBuka={() => bukaDetail(rumah)}
-              onEdit={() => bukaEdit(rumah)}
-              onHapus={() => setRumahDihapus(rumah)}
-            />
-          ))
+          rumahTersaring
+            .slice(0, jumlahTampil)
+            .map((rumah) => (
+              <KartuRumah
+                key={rumah.id}
+                rumah={rumah}
+                onBuka={() => bukaDetail(rumah)}
+                onEdit={() => bukaEdit(rumah)}
+                onHapus={() => setRumahDihapus(rumah)}
+              />
+            ))
         )}
 
         {rumahTersaring.length > jumlahTampil && (
@@ -316,7 +322,8 @@ export default function RumahScreen() {
             onPress={() => setJumlahTampil(jumlahTampil + JUMLAH_AWAL)}
           >
             <Text style={gayaLagi.teks}>
-              Tampilkan lagi ({rumahTersaring.length - jumlahTampil} rumah tersisa)
+              Tampilkan lagi ({rumahTersaring.length - jumlahTampil} rumah
+              tersisa)
             </Text>
           </TouchableOpacity>
         )}
@@ -378,6 +385,9 @@ export default function RumahScreen() {
         onKonfirmasi={konfirmasiHapus}
         onBatal={() => setRumahDihapus(null)}
       />
+
+      {/* Supaya notifikasi pembayaran tampil sebagai kartu */}
+      <NotifHost />
     </ScrollView>
   );
 }

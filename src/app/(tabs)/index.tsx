@@ -1,6 +1,13 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { styles } from "../../components/hari-ini/gaya-hari-ini";
 import { tema, warnaStatus } from "../../constants/tema-binlog";
 import { peringatan } from "../../lib/format";
@@ -61,7 +68,7 @@ const urutRtRw = (a: Rumah, b: Rumah) => {
   );
 };
 
-const JUMLAH_AWAL = 10; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
+const JUMLAH_AWAL = 5; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
 
 const gayaLagi = StyleSheet.create({
   tombol: {
@@ -107,6 +114,18 @@ const gayaLagi = StyleSheet.create({
     fontSize: 12,
     fontWeight: "bold",
   },
+  // Kolom cari di atas daftar pengangkutan
+  cari: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 13,
+    color: tema.teks,
+    marginBottom: 4,
+  },
 });
 
 // Judul kecil untuk tiap kelompok (Belum / Sudah diangkut), warnanya mengikuti status
@@ -135,6 +154,7 @@ function BagianJudul({
 export default function DashboardScreen() {
   const router = useRouter();
   const [daftarRumah, setDaftarRumah] = useState<Rumah[]>([]);
+  const [pencarian, setPencarian] = useState("");
   const [jumlahBelum, setJumlahBelum] = useState(JUMLAH_AWAL);
   const [jumlahSudah, setJumlahSudah] = useState(JUMLAH_AWAL);
 
@@ -312,12 +332,17 @@ export default function DashboardScreen() {
     }
   };
 
+  // Pencarian berdasarkan nama kepala keluarga atau RT/RW
+  const kata = pencarian.trim().toLowerCase();
+  const cocok = (rumah: Rumah) =>
+    `${rumah.nama} ${rumah.rt}`.toLowerCase().includes(kata);
+
   // Dipisah: yang belum diangkut di atas, yang sudah di bawah, masing-masing urut per lingkup
   const belumDiangkut = daftarRumah
-    .filter((rumah) => !rumah.sudahDiangkut)
+    .filter((rumah) => !rumah.sudahDiangkut && cocok(rumah))
     .sort(urutRtRw);
   const sudahDiangkutList = daftarRumah
-    .filter((rumah) => rumah.sudahDiangkut)
+    .filter((rumah) => rumah.sudahDiangkut && cocok(rumah))
     .sort(urutRtRw);
 
   const renderRumah = (rumah: Rumah) => {
@@ -368,12 +393,6 @@ export default function DashboardScreen() {
                 </Text>
               </View>
             )}
-          </View>
-
-          <View style={[styles.statusBadge, { backgroundColor: warna.latar }]}>
-            <Text style={[styles.statusText, { color: warna.utama }]}>
-              {rumah.sudahDiangkut ? "✓ Sudah diangkut" : "Belum diangkut"}
-            </Text>
           </View>
         </View>
 
@@ -431,7 +450,12 @@ export default function DashboardScreen() {
           />
           <Text style={styles.scheduleLabel}>IURAN SAMPAH</Text>
           <Text
-            style={{ color: "#FFFFFF", fontSize: 20, fontWeight: "bold", marginTop: 2 }}
+            style={{
+              color: "#FFFFFF",
+              fontSize: 20,
+              fontWeight: "bold",
+              marginTop: 2,
+            }}
           >
             Rp3.000 / minggu
           </Text>
@@ -492,67 +516,92 @@ export default function DashboardScreen() {
       <View style={styles.houseSection}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Daftar Pengangkutan</Text>
-          <View style={styles.countPill}>
-            <Text style={styles.houseCount}>{totalRumah} Rumah</Text>
-          </View>
         </View>
+
+        <TextInput
+          style={gayaLagi.cari}
+          placeholder="Cari nama kepala keluarga atau RT..."
+          placeholderTextColor={tema.placeholder}
+          value={pencarian}
+          onChangeText={(teks) => {
+            setPencarian(teks);
+            setJumlahBelum(JUMLAH_AWAL);
+            setJumlahSudah(JUMLAH_AWAL);
+          }}
+        />
 
         {daftarRumah.length === 0 && (
           <Text style={styles.emptyText}>Belum ada data rumah.</Text>
         )}
 
-        {daftarRumah.length > 0 && (
-          <>
-            <BagianJudul
-              label="Belum diangkut"
-              jumlah={belumDiangkut.length}
-              warna={warnaStatus.sebagian}
-            />
+        {daftarRumah.length > 0 &&
+          kata !== "" &&
+          belumDiangkut.length === 0 &&
+          sudahDiangkutList.length === 0 && (
+            <Text style={styles.emptyText}>Rumah tidak ditemukan.</Text>
+          )}
 
-            {belumDiangkut.length === 0 ? (
-              <Text style={styles.emptyText}>
-                Semua rumah sudah diangkut. 🎉
-              </Text>
-            ) : (
-              belumDiangkut.slice(0, jumlahBelum).map(renderRumah)
-            )}
+        {daftarRumah.length > 0 &&
+          !(
+            kata !== "" &&
+            belumDiangkut.length === 0 &&
+            sudahDiangkutList.length === 0
+          ) && (
+            <>
+              <BagianJudul
+                label="Belum diangkut"
+                jumlah={belumDiangkut.length}
+                warna={warnaStatus.sebagian}
+              />
 
-            {belumDiangkut.length > jumlahBelum && (
-              <Pressable
-                style={gayaLagi.tombol}
-                onPress={() => setJumlahBelum(jumlahBelum + JUMLAH_AWAL)}
-              >
-                <Text style={gayaLagi.teks}>
-                  Tampilkan lagi ({belumDiangkut.length - jumlahBelum} rumah
-                  tersisa)
+              {belumDiangkut.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  {kata !== ""
+                    ? "Tidak ada hasil di bagian ini."
+                    : "Semua rumah sudah diangkut. 🎉"}
                 </Text>
-              </Pressable>
-            )}
+              ) : (
+                belumDiangkut.slice(0, jumlahBelum).map(renderRumah)
+              )}
 
-            {sudahDiangkutList.length > 0 && (
-              <>
-                <BagianJudul
-                  label="Sudah diangkut"
-                  jumlah={sudahDiangkutList.length}
-                  warna={warnaStatus.lunas}
-                />
-                {sudahDiangkutList.slice(0, jumlahSudah).map(renderRumah)}
+              {belumDiangkut.length > jumlahBelum && (
+                <Pressable
+                  style={gayaLagi.tombol}
+                  onPress={() => setJumlahBelum(jumlahBelum + JUMLAH_AWAL)}
+                >
+                  <Text style={gayaLagi.teks}>
+                    Tampilkan lagi ({belumDiangkut.length - jumlahBelum} rumah
+                    tersisa)
+                  </Text>
+                </Pressable>
+              )}
 
-                {sudahDiangkutList.length > jumlahSudah && (
-                  <Pressable
-                    style={gayaLagi.tombol}
-                    onPress={() => setJumlahSudah(jumlahSudah + JUMLAH_AWAL)}
-                  >
-                    <Text style={gayaLagi.teks}>
-                      Tampilkan lagi ({sudahDiangkutList.length - jumlahSudah}{" "}
-                      rumah tersisa)
-                    </Text>
-                  </Pressable>
-                )}
-              </>
-            )}
-          </>
-        )}
+              {sudahDiangkutList.length > 0 && (
+                <>
+                  <BagianJudul
+                    label="Sudah diangkut"
+                    jumlah={sudahDiangkutList.length}
+                    warna={warnaStatus.lunas}
+                  />
+                  {sudahDiangkutList.slice(0, jumlahSudah).map(renderRumah)}
+
+                  {sudahDiangkutList.length > jumlahSudah && (
+                    <Pressable
+                      style={gayaLagi.tombol}
+                      onPress={() =>
+                        setJumlahSudah(jumlahSudah + JUMLAH_AWAL)
+                      }
+                    >
+                      <Text style={gayaLagi.teks}>
+                        Tampilkan lagi ({sudahDiangkutList.length - jumlahSudah}{" "}
+                        rumah tersisa)
+                      </Text>
+                    </Pressable>
+                  )}
+                </>
+              )}
+            </>
+          )}
       </View>
 
       <Text style={styles.footer}>BinLog — Pencatatan Iuran Sampah</Text>

@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -26,6 +26,7 @@ type Rumah = {
 
 type Transaksi = {
   id: string;
+  rumahId: string;
   nama: string;
   tanggal: string;
   nominal: number;
@@ -34,12 +35,129 @@ type Transaksi = {
 type Status = "lunas" | "sebagian" | "belum";
 type TabStatus = "semua" | Status;
 
-const JUMLAH_AWAL = 20; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
-const JUMLAH_RIWAYAT = 5; // riwayat yang tampil sebelum "Lihat semua"
+const JUMLAH_AWAL = 5; // rumah yang tampil di awal, tiap "Tampilkan lagi" nambah segini
 
-// Gaya tombol "Tampilkan lagi", disamakan dengan menu Hari Ini dan Rumah
-const gayaLagi = StyleSheet.create({
+// Gaya khusus tampilan Rekap yang baru (gaya lama di gaya-rekap tetap dipakai
+// untuk kartu rumah, kolom cari, dan chip)
+const baru = StyleSheet.create({
+  kartu: {
+    backgroundColor: tema.hijau,
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 14,
+    overflow: "hidden",
+  },
+  lingkaranBesar: {
+    position: "absolute",
+    top: -55,
+    right: -45,
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  lingkaranKecil: {
+    position: "absolute",
+    bottom: -40,
+    right: 70,
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: "rgba(255,255,255,0.09)",
+  },
+  kartuLabel: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 13,
+  },
+  kartuNilai: {
+    color: tema.putih,
+    fontSize: 32,
+    fontWeight: "bold",
+    marginTop: 2,
+  },
+  kartuDesk: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 12,
+    marginTop: 2,
+  },
+  barBaris: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 16,
+  },
+  barLatar: {
+    flex: 1,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "rgba(255,255,255,0.25)",
+    overflow: "hidden",
+  },
+  barIsi: {
+    height: 10,
+    borderRadius: 5,
+  },
+  barPersen: {
+    color: tema.putih,
+    fontSize: 13,
+    fontWeight: "bold",
+    minWidth: 36,
+    textAlign: "right",
+  },
+  duaKolom: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 16,
+  },
+  kotak: {
+    flex: 1,
+    backgroundColor: "rgba(255,255,255,0.16)",
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  kotakLabel: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 12,
+  },
+  kotakNilai: {
+    color: tema.putih,
+    fontSize: 17,
+    fontWeight: "bold",
+    marginTop: 2,
+  },
+  judulBaris: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  riwayatJudul: {
+    color: tema.hijau,
+    fontWeight: "bold",
+    fontSize: 12,
+    marginTop: 12,
+    marginBottom: 2,
+  },
+  tombolBaris: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 14,
+  },
   tombol: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: tema.hijau,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+    backgroundColor: tema.putih,
+  },
+  tombolTeks: {
+    color: tema.hijau,
+    fontWeight: "bold",
+    fontSize: 13,
+  },
+  tombolLagi: {
     borderWidth: 1,
     borderColor: tema.hijau,
     borderRadius: 12,
@@ -48,7 +166,7 @@ const gayaLagi = StyleSheet.create({
     marginTop: 4,
     marginBottom: 8,
   },
-  teks: {
+  tombolLagiTeks: {
     color: tema.hijau,
     fontWeight: "bold",
     fontSize: 12,
@@ -59,12 +177,6 @@ const labelStatus: Record<Status, string> = {
   lunas: "LUNAS",
   sebagian: "SEBAGIAN",
   belum: "BELUM BAYAR",
-};
-
-const namaStatus: Record<Status, string> = {
-  lunas: "Sudah Lunas",
-  sebagian: "Sebagian",
-  belum: "Belum Bayar",
 };
 
 const daftarTab: { kunci: TabStatus; label: string; warna: string }[] = [
@@ -87,7 +199,9 @@ const formatTanggal = (iso: string) =>
 
 // Huruf pertama nama (tanpa awalan Pak/Bapak/Bu/Ibu) untuk lingkaran avatar
 const inisial = (nama: string) =>
-  (nama.replace(/^(pak|bapak|bu|ibu|mie)\s+/i, "").trim()[0] ?? "?").toUpperCase();
+  (
+    nama.replace(/^(pak|bapak|bu|ibu|mie)\s+/i, "").trim()[0] ?? "?"
+  ).toUpperCase();
 
 // Mengambil nomor RT dan RW dari teks seperti "RT 05 / RW 01" atau "RT 01/RW 02"
 const uraiRtRw = (teks: string) => {
@@ -149,11 +263,8 @@ export default function RekapScreen() {
   const [transaksi, setTransaksi] = useState<Transaksi[]>([]);
 
   const [tab, setTab] = useState<TabStatus>("semua");
-  const [filterRw, setFilterRw] = useState("semua");
-  const [filterRt, setFilterRt] = useState("semua");
   const [jumlahTampil, setJumlahTampil] = useState(JUMLAH_AWAL);
   const [terbuka, setTerbuka] = useState<string | null>(null);
-  const [semuaRiwayat, setSemuaRiwayat] = useState(false);
 
   // Periode rekap = bulan berjalan
   const sekarang = new Date();
@@ -219,9 +330,11 @@ export default function RekapScreen() {
       })),
     );
 
+    // Dipakai untuk riwayat per rumah (di kartu yang dibuka) dan PDF bulanan
     setTransaksi(
       pembayaran.map((b) => ({
         id: b.id,
+        rumahId: b.household_id,
         nama: namaMap.get(b.household_id) ?? "Rumah dihapus",
         tanggal: formatTanggal(b.paid_on),
         nominal: b.amount_idr,
@@ -253,8 +366,8 @@ export default function RekapScreen() {
       ? Math.min(100, Math.round((totalPembayaran / totalTagihan) * 100))
       : 0;
 
-  // Di bawah 50% berwarna kuning, 50% ke atas berwarna hijau
-  const warnaProgres = persen >= 50 ? tema.hijau : tema.kuningTerang;
+  // Bar ada di atas kartu hijau: di bawah 50% kuning, 50% ke atas putih
+  const warnaProgres = persen >= 50 ? tema.putih : tema.kuningTerang;
 
   const jumlahStatus: Record<Status, number> = {
     lunas: daftarRumah.filter((r) => statusRumah(r) === "lunas").length,
@@ -262,18 +375,11 @@ export default function RekapScreen() {
     belum: daftarRumah.filter((r) => statusRumah(r) === "belum").length,
   };
 
-  // Pilihan filter RW dan RT diambil dari data yang ada
-  const daftarRw = Array.from(new Set(daftarRumah.map((r) => r.rwNo))).sort();
-  const daftarRt = Array.from(new Set(daftarRumah.map((r) => r.rtNo))).sort();
-
   const kata = pencarian.toLowerCase();
 
-  // Hasil pencarian + filter RW/RT (belum disaring status, dipakai untuk angka di tab)
-  const dasar = daftarRumah.filter(
-    (rumah) =>
-      `${rumah.nama} ${rumah.rt}`.toLowerCase().includes(kata) &&
-      (filterRw === "semua" || rumah.rwNo === filterRw) &&
-      (filterRt === "semua" || rumah.rtNo === filterRt),
+  // Hasil pencarian (belum disaring status, dipakai untuk angka di tab)
+  const dasar = daftarRumah.filter((rumah) =>
+    `${rumah.nama} ${rumah.rt}`.toLowerCase().includes(kata),
   );
 
   const hitung = (status: Status) =>
@@ -292,14 +398,6 @@ export default function RekapScreen() {
 
   const rumahTampil = daftarTersaring.slice(0, jumlahTampil);
   const sisaTersembunyi = daftarTersaring.length - rumahTampil.length;
-
-  const transaksiTersaring = transaksi.filter((item) =>
-    item.nama.toLowerCase().includes(kata),
-  );
-
-  const transaksiTampil = semuaRiwayat
-    ? transaksiTersaring
-    : transaksiTersaring.slice(0, JUMLAH_RIWAYAT);
 
   // ---------- Ekspor laporan (PDF) ----------
   const [membagikan, setMembagikan] = useState(false);
@@ -470,107 +568,78 @@ export default function RekapScreen() {
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
-        <Text style={styles.heading}>Ringkasan Bulan Ini</Text>
-        <Text style={styles.subtitle}>
-          Ringkasan pembayaran dan tunggakan iuran sampah.
-        </Text>
-      </View>
-
-      <View style={styles.mainContent}>
-        <Text style={styles.sectionTitle}>Periode Rekap</Text>
-
-        <View style={styles.periodCard}>
+        <View style={baru.judulBaris}>
           <View style={styles.periodIconBox}>
             <Text style={styles.periodIcon}>🗓️</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.periodLabel}>Periode pembayaran</Text>
-            <Text style={styles.periodValue}>{periode}</Text>
+            <Text style={styles.heading}>Rekap {periode}</Text>
           </View>
         </View>
+      </View>
 
-        <Text style={styles.sectionTitle}>Ringkasan Iuran</Text>
+      <View style={styles.mainContent}>
+        {/* Satu kartu ringkasan: tagihan, progres, terbayar, tunggakan */}
+        <View style={baru.kartu}>
+          <View style={baru.lingkaranBesar} />
+          <View style={baru.lingkaranKecil} />
 
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryCircleBesar} />
-          <View style={styles.summaryCircleKecil} />
-
-          <Text style={styles.summaryLabel}>Total Tagihan</Text>
-          <Text style={styles.summaryValue}>{rupiah(totalTagihan)}</Text>
-          <Text style={styles.summaryDescription}>
+          <Text style={baru.kartuLabel}>Total Tagihan</Text>
+          <Text style={baru.kartuNilai}>{rupiah(totalTagihan)}</Text>
+          <Text style={baru.kartuDesk}>
             {daftarRumah.length} rumah × Rp12.000
           </Text>
-        </View>
 
-        <View style={styles.summaryRow}>
-          <View style={[styles.smallSummaryCard, styles.cardPaid]}>
-            <View style={[styles.miniIcon, { backgroundColor: tema.hijau }]}>
-              <Text style={styles.miniIconText}>✓</Text>
+          <View style={baru.barBaris}>
+            <View style={baru.barLatar}>
+              <View
+                style={[
+                  baru.barIsi,
+                  { width: `${persen}%`, backgroundColor: warnaProgres },
+                ]}
+              />
             </View>
-            <Text style={styles.smallSummaryLabel}>Total Pembayaran</Text>
-            <Text style={styles.paidAmount}>{rupiah(totalPembayaran)}</Text>
+            <Text style={baru.barPersen}>{persen}%</Text>
           </View>
 
-          <View style={[styles.smallSummaryCard, styles.cardDebt]}>
-            <View style={[styles.miniIcon, { backgroundColor: tema.merah }]}>
-              <Text style={styles.miniIconText}>!</Text>
+          <View style={baru.duaKolom}>
+            <View style={baru.kotak}>
+              <Text style={baru.kotakLabel}>Terbayar</Text>
+              <Text style={baru.kotakNilai}>{rupiah(totalPembayaran)}</Text>
             </View>
-            <Text style={styles.smallSummaryLabel}>Total Tunggakan</Text>
-            <Text style={styles.debtAmount}>{rupiah(totalTunggakan)}</Text>
+            <View style={baru.kotak}>
+              <Text style={baru.kotakLabel}>Tunggakan</Text>
+              <Text style={baru.kotakNilai}>{rupiah(totalTunggakan)}</Text>
+            </View>
           </View>
         </View>
 
-        <Text style={styles.sectionTitle}>Status Pembayaran</Text>
+        {/* Ekspor laporan, dua tombol berdampingan */}
+        <View style={baru.tombolBaris}>
+          <TouchableOpacity
+            style={baru.tombol}
+            activeOpacity={0.7}
+            disabled={membagikan}
+            onPress={pdfBulanan}
+          >
+            <Text style={baru.tombolTeks}>
+              {membagikan ? "Menyiapkan..." : "PDF Bulanan"}
+            </Text>
+          </TouchableOpacity>
 
-        <View style={styles.statusRow}>
-          {(["lunas", "sebagian", "belum"] as Status[]).map((s) => (
-            <View
-              key={s}
-              style={[
-                styles.statusTile,
-                { backgroundColor: warnaStatus[s].latar },
-              ]}
-            >
-              <Text style={[styles.statusNumber, { color: warnaStatus[s].utama }]}>
-                {jumlahStatus[s]}
-              </Text>
-              <Text style={[styles.statusLabel, { color: warnaStatus[s].utama }]}>
-                {namaStatus[s]}
-              </Text>
-            </View>
-          ))}
+          <TouchableOpacity
+            style={baru.tombol}
+            activeOpacity={0.7}
+            disabled={membagikan}
+            onPress={pdfMingguan}
+          >
+            <Text style={baru.tombolTeks}>
+              {membagikan ? "Menyiapkan..." : "PDF Mingguan"}
+            </Text>
+          </TouchableOpacity>
         </View>
 
-        <View style={styles.progressHeader}>
-          <Text style={styles.progressTitle}>Progres Pembayaran</Text>
-          <Text style={[styles.progressPercentage, { color: warnaProgres }]}>
-            {persen}%
-          </Text>
-        </View>
-
-        <View style={styles.progressBackground}>
-          <View
-            style={[
-              styles.progressFill,
-              { width: `${persen}%`, backgroundColor: warnaProgres },
-            ]}
-          />
-        </View>
-
-        <Text style={styles.sectionTitle}>Rincian Pembayaran Rumah</Text>
-
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Cari nama kepala keluarga atau RT..."
-          placeholderTextColor={tema.placeholder}
-          value={pencarian}
-          onChangeText={(teks) => {
-            setPencarian(teks);
-            resetTampil();
-          }}
-        />
-
-        {/* Filter status */}
+        {/* Filter status sekaligus jadi ringkasan jumlah lunas/sebagian/belum */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -590,68 +659,16 @@ export default function RekapScreen() {
           ))}
         </ScrollView>
 
-        {/* Filter RW */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          <Chip
-            label="Semua RW"
-            warna={tema.ungu}
-            aktif={filterRw === "semua"}
-            onPress={() => {
-              setFilterRw("semua");
-              resetTampil();
-            }}
-          />
-          {daftarRw.map((rw) => (
-            <Chip
-              key={rw}
-              label={`RW ${rw}`}
-              warna={tema.ungu}
-              aktif={filterRw === rw}
-              onPress={() => {
-                setFilterRw(rw);
-                resetTampil();
-              }}
-            />
-          ))}
-        </ScrollView>
-
-        {/* Filter RT */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          <Chip
-            label="Semua RT"
-            warna={tema.tosca}
-            aktif={filterRt === "semua"}
-            onPress={() => {
-              setFilterRt("semua");
-              resetTampil();
-            }}
-          />
-          {daftarRt.map((rt) => (
-            <Chip
-              key={rt}
-              label={`RT ${rt}`}
-              warna={tema.tosca}
-              aktif={filterRt === rt}
-              onPress={() => {
-                setFilterRt(rt);
-                resetTampil();
-              }}
-            />
-          ))}
-        </ScrollView>
-
-        <Text style={styles.listInfo}>
-          Menampilkan {rumahTampil.length} dari {daftarTersaring.length} rumah.
-          Ketuk satu rumah untuk melihat rinciannya.
-        </Text>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Cari nama kepala keluarga atau RT..."
+          placeholderTextColor={tema.placeholder}
+          value={pencarian}
+          onChangeText={(teks) => {
+            setPencarian(teks);
+            resetTampil();
+          }}
+        />
 
         {daftarTersaring.length === 0 ? (
           <View style={styles.emptyCard}>
@@ -672,7 +689,9 @@ export default function RekapScreen() {
                 onPress={() => setTerbuka(dibuka ? null : rumah.id)}
               >
                 <View style={styles.rowMain}>
-                  <View style={[styles.avatar, { backgroundColor: warna.latar }]}>
+                  <View
+                    style={[styles.avatar, { backgroundColor: warna.latar }]}
+                  >
                     <Text style={[styles.avatarText, { color: warna.utama }]}>
                       {inisial(rumah.nama)}
                     </Text>
@@ -727,6 +746,30 @@ export default function RekapScreen() {
                       <Text style={styles.housePaymentLabel}>Tunggakan</Text>
                       <Text style={styles.houseDebtValue}>{rupiah(sisa)}</Text>
                     </View>
+
+                    <Text style={baru.riwayatJudul}>Riwayat Pembayaran</Text>
+
+                    {transaksi.filter((t) => t.rumahId === rumah.id).length ===
+                    0 ? (
+                      <View style={styles.housePaymentRow}>
+                        <Text style={styles.housePaymentLabel}>
+                          Belum ada pembayaran bulan ini
+                        </Text>
+                      </View>
+                    ) : (
+                      transaksi
+                        .filter((t) => t.rumahId === rumah.id)
+                        .map((t) => (
+                          <View key={t.id} style={styles.housePaymentRow}>
+                            <Text style={styles.housePaymentLabel}>
+                              {t.tanggal}
+                            </Text>
+                            <Text style={styles.housePaidValue}>
+                              +{rupiah(t.nominal)}
+                            </Text>
+                          </View>
+                        ))
+                    )}
                   </View>
                 )}
               </TouchableOpacity>
@@ -736,85 +779,15 @@ export default function RekapScreen() {
 
         {sisaTersembunyi > 0 && (
           <TouchableOpacity
-            style={gayaLagi.tombol}
+            style={baru.tombolLagi}
             activeOpacity={0.7}
             onPress={() => setJumlahTampil(jumlahTampil + JUMLAH_AWAL)}
           >
-            <Text style={gayaLagi.teks}>
+            <Text style={baru.tombolLagiTeks}>
               Tampilkan lagi ({sisaTersembunyi} rumah tersisa)
             </Text>
           </TouchableOpacity>
         )}
-
-        <Text style={styles.sectionTitle}>Riwayat Pembayaran</Text>
-
-        {transaksiTersaring.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>
-              Belum ada transaksi pembayaran.
-            </Text>
-          </View>
-        ) : (
-          transaksiTampil.map((item) => (
-            <View key={item.id} style={styles.transactionCard}>
-              <View style={styles.transactionIcon}>
-                <Text style={styles.checkIcon}>✓</Text>
-              </View>
-
-              <View style={{ flex: 1 }}>
-                <Text style={styles.transactionName}>{item.nama}</Text>
-                <Text style={styles.transactionDate}>{item.tanggal}</Text>
-              </View>
-
-              <View style={styles.amountPill}>
-                <Text style={styles.transactionAmount}>
-                  +{rupiah(item.nominal)}
-                </Text>
-              </View>
-            </View>
-          ))
-        )}
-
-        {transaksiTersaring.length > JUMLAH_RIWAYAT && (
-          <TouchableOpacity
-            style={gayaLagi.tombol}
-            activeOpacity={0.7}
-            onPress={() => setSemuaRiwayat(!semuaRiwayat)}
-          >
-            <Text style={gayaLagi.teks}>
-              {semuaRiwayat
-                ? "Tampilkan lebih sedikit"
-                : `Lihat semua (${transaksiTersaring.length} transaksi)`}
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        <Text style={styles.sectionTitle}>Ekspor Laporan</Text>
-
-        <TouchableOpacity
-          style={gayaLagi.tombol}
-          activeOpacity={0.7}
-          disabled={membagikan}
-          onPress={pdfBulanan}
-        >
-          <Text style={gayaLagi.teks}>
-            {membagikan
-              ? "Menyiapkan PDF..."
-              : `Unduh PDF Laporan Bulanan (${periode})`}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={gayaLagi.tombol}
-          activeOpacity={0.7}
-          disabled={membagikan}
-          onPress={pdfMingguan}
-        >
-          <Text style={gayaLagi.teks}>
-            {membagikan ? "Menyiapkan PDF..." : "Unduh PDF Laporan Minggu Ini"}
-          </Text>
-        </TouchableOpacity>
-
       </View>
     </ScrollView>
   );
